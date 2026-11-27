@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<!--
+  刷题页模板（单文件、零依赖、双击即可用）
+
+  怎么用：
+  1. 用 tools/parse_question_bank.py 把 Markdown 题库解析成 JSON：
+       python parse_question_bank.py 押题库.md -o questions.json --check
+  2. 把生成的内容贴进下面脚本里的数组：
+       const QUESTIONS = [...]   // 计算题：{ch, q, a, unit, steps[]}
+       const MCQ       = [...]   // 选择题：{ch, kind, stem, opts[], ans[], exp}
+  3. 双击本文件用浏览器打开。判题容差默认 2%（见 judge() 函数）。
+
+  内置的题目只是格式示例，请替换成自己的题库。
+-->
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>刷题页模板</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --line:#e3e3e3; --ok:#0a7d32; --bad:#c62828; --accent:#1565c0; --card:#fafafa; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181c; --fg:#e8e8e8; --muted:#9aa0a6; --line:#2b2f36; --ok:#4ade80; --bad:#f87171; --accent:#64b5f6; --card:#1d2025; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 16px 60px; background:var(--bg); color:var(--fg);
+         font:15px/1.7 -apple-system,"PingFang SC","Helvetica Neue",sans-serif; }
+  .wrap { max-width:760px; margin:0 auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:16px; }
+  .bar { position:sticky; top:0; background:var(--bg); padding:10px 0; border-bottom:1px solid var(--line); z-index:5; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:999px;
+          padding:5px 12px; font-size:13px; cursor:pointer; }
+  .chip.on { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .stat { font-size:13px; color:var(--muted); margin-left:auto; align-self:center; }
+  .q { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:14px 16px; margin:14px 0; }
+  .qh { display:flex; gap:8px; align-items:baseline; font-size:12px; color:var(--muted); }
+  .qt { margin:8px 0 12px; font-size:15px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  input[type=text] { flex:1 1 160px; min-width:120px; padding:9px 11px; font-size:15px; border-radius:8px;
+                     border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  button { padding:9px 16px; font-size:14px; border-radius:8px; border:1px solid var(--accent);
+           background:transparent; color:var(--accent); cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; }
+  .fb { margin-top:12px; padding:10px 12px; border-radius:8px; font-size:14px; display:none; }
+  .fb.show { display:block; }
+  .fb.ok { background:rgba(10,125,50,.10); border:1px solid var(--ok); }
+  .fb.bad { background:rgba(198,40,40,.10); border:1px solid var(--bad); }
+  .fb b { display:block; margin-bottom:6px; }
+  .fb code { background:rgba(127,127,127,.14); padding:1px 5px; border-radius:4px; font-size:13px; }
+  .steps { margin:8px 0 0; padding-left:18px; color:var(--fg); }
+  .steps li { margin:3px 0; }
+  .wrongbox { margin-top:26px; border-top:2px solid var(--line); padding-top:14px; }
+  .wrongbox h2 { font-size:16px; margin:0 0 8px; }
+  .wrongbox li { color:var(--muted); font-size:14px; margin:4px 0; }
+  .tag { font-size:11px; border:1px solid var(--line); border-radius:4px; padding:1px 6px; color:var(--muted); }
+
+  .opts { display:flex; flex-direction:column; gap:8px; margin:10px 0; }
+  .opt { text-align:left; border:1px solid var(--line); background:var(--bg); color:var(--fg);
+         border-radius:8px; padding:8px 12px; font-size:14px; cursor:pointer; }
+  .opt.sel { border-color:var(--accent); color:var(--accent); font-weight:600; background:rgba(21,101,192,.08); }
+  .exp { font-size:14px; margin-top:6px; line-height:1.65; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>刷题页模板</h1>
+  <div class="sub">把题库填进 <code>QUESTIONS</code> / <code>MCQ</code> 两个数组即可使用 · 自动判定 + 三步解析 · 进度存在本机浏览器</div>
+
+  <div class="bar">
+    <div class="chips" id="chips"></div>
+    <div class="row" style="margin-top:8px">
+      <span class="stat" id="progress">掌握进度 0 / 17</span>
+      <button id="copyWrong">复制错题清单</button>
+      <button id="reset">清空记录</button>
+    </div>
+  </div>
+
+  <div class="chips" id="tabs" style="margin:18px 0 0">
+    <button class="chip on" data-mode="calc">计算题</button>
+    <button class="chip" data-mode="mcq">选择题</button>
+  </div>
+  <div id="list"></div>
+  <div id="mcqList" style="display:none"></div>
+
+  <div class="wrongbox">
+    <h2>错题本</h2>
+    <ul id="wrong"><li style="border:none">还没有错题。</li></ul>
+  </div>
+</div>
+
+<script>
+const QUESTIONS = [{"ch": "示例章","q": "0.010 mol/L HCl 的 pH（强酸，直接取 c）","a": 2.0,"unit": "","steps": ["强酸完全解离，且 c ≥ 10⁻⁶ → [H⁺] = c = 0.010 mol/L","pH = −lg(0.010)","pH = 2.00"]},{"ch": "示例章","q": "0.10 mol/L 某弱酸（Ka=1.8×10⁻⁵）的 pH（先查条件再用最简式）","a": 2.87,"unit": "","steps": ["cKa = 1.8×10⁻⁶ ≥ 20Kw ✓；c/Ka = 5.6×10³ ≥ 500 ✓ → 可用最简式","[H⁺] = √(Ka·c) = √(1.8×10⁻⁶) = 1.34×10⁻³","pH = −lg(1.34×10⁻³) = 2.87"]},{"ch": "示例章","q": "0.020 mol/L NaOH 的 pH（强碱）","a": 12.3,"unit": "","steps": ["强碱完全解离 → [OH⁻] = 0.020 mol/L","pOH = −lg(0.020) = 1.70","pH = 14.00 − 1.70 = 12.30"]}];
+
+const MCQ = [{"ch": "示例章", "kind": "单选", "stem": "示例：下列哪一项属于「系统误差」？（　）", "opts": ["A. 方法误差", "B. 天平零点突然漂移", "C. 环境温度波动", "D. 读数时的随机抖动"], "ans": ["A"], "exp": "系统误差来自固定的、可测的原因：方法、仪器与试剂、操作。B/C/D 都是偶发、不可控因素，属于偶然误差。**A**"}, {"ch": "示例章", "kind": "多选", "stem": "示例：下列说法正确的有（　）", "opts": ["A. 高精密度是高准确度的前提", "B. 高精密度一定意味着高准确度", "C. 增加平行测定次数可减小偶然误差", "D. 空白试验用于消除试剂杂质带来的误差"], "ans": ["A", "C", "D"], "exp": "B 错：精密度只反映重复性，存在系统误差时仍可能全部偏离真值。A、C、D 正确。**A、C、D**"}];
+const KEY = 'exam-drill-v1';
+let state = {};
+try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { state = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+
+let filter = '全部';
+
+function judge(input, answer) {
+  const v = parseFloat(String(input).replace(/[^0-9.\-+eE]/g, ''));
+  if (!isFinite(v)) return false;
+  if (Math.abs(answer) < 1e-9) return Math.abs(v) < 1e-9;
+  return Math.abs(v - answer) / Math.abs(answer) <= 0.02;
+}
+
+function render() {
+  const chapters = ['全部', ...new Set(QUESTIONS.map(q => q.ch))];
+  document.getElementById('chips').innerHTML = chapters
+    .map(c => `<button class="chip ${c === filter ? 'on' : ''}" data-ch="${c}">${c}</button>`).join('');
+
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  QUESTIONS.forEach((q, i) => {
+    if (filter !== '全部' && q.ch !== filter) return;
+    const r = state[i] || {};
+    const div = document.createElement('div');
+    div.className = 'q';
+    div.innerHTML = `
+      <div class="qh"><span class="tag">${q.ch}</span><span>第 ${i + 1} 题</span>
+        ${r.done ? `<span style="color:${r.ok ? 'var(--ok)' : 'var(--bad)'}">${r.ok ? '✓ 已答对' : '✗ 答错'}</span>` : ''}</div>
+      <div class="qt">${q.q}</div>
+      <div class="row">
+        <input type="text" inputmode="decimal" placeholder="输入数值${q.unit ? '（单位 ' + q.unit + '）' : ''}" data-i="${i}">
+        <button class="primary" data-submit="${i}">提交</button>
+      </div>
+      <div class="fb" id="fb-${i}">
+        <b></b>
+        <ol class="steps">${q.steps.map(s => `<li>${s.replace(/</g,'&lt;')}</li>`).join('')}</ol>
+      </div>`;
+    list.appendChild(div);
+    if (r.done) {
+      const fb = div.querySelector(`#fb-${i}`);
+      fb.classList.add('show', r.ok ? 'ok' : 'bad');
+      fb.querySelector('b').textContent = r.ok ? `答对了（${q.a}${q.unit}）` : `正确答案：${q.a}${q.unit}`;
+    }
+  });
+
+  const mastered = Object.values(state).filter(r => r.ok).length;
+  document.getElementById('progress').textContent = `掌握进度 ${mastered} / ${QUESTIONS.length}`;
+
+  const wrong = Object.entries(state).filter(([, r]) => r.done && !r.ok).map(([i]) => i);
+  document.getElementById('wrong').innerHTML = wrong.length
+    ? wrong.map(i => `<li>第 ${+i + 1} 题（${QUESTIONS[i].ch}）：${QUESTIONS[i].q}</li>`).join('')
+    : '<li style="border:none">还没有错题。</li>';
+}
+
+document.addEventListener('click', ev => {
+  const chip = ev.target.closest('.chip');
+  if (chip) { filter = chip.dataset.ch; render(); renderMcq(); return; }
+
+  const btn = ev.target.closest('[data-submit]');
+  if (btn) {
+    const i = +btn.dataset.submit;
+    const input = document.querySelector(`input[data-i="${i}"]`);
+    const q = QUESTIONS[i];
+    const ok = judge(input.value, q.a);
+    state[i] = { done: true, ok };
+    save();
+    const fb = document.getElementById(`fb-${i}`);
+    fb.classList.remove('ok', 'bad');
+    fb.classList.add('show', ok ? 'ok' : 'bad');
+    fb.querySelector('b').textContent = ok ? `答对了（${q.a}${q.unit}）` : `再想想：正确答案 ${q.a}${q.unit}`;
+    const mastered = Object.values(state).filter(r => r.ok).length;
+    document.getElementById('progress').textContent = `掌握进度 ${mastered} / ${QUESTIONS.length}`;
+    const wrong = Object.entries(state).filter(([, r]) => r.done && !r.ok).map(([k]) => k);
+    document.getElementById('wrong').innerHTML = wrong.length
+      ? wrong.map(k => `<li>第 ${+k + 1} 题（${QUESTIONS[k].ch}）：${QUESTIONS[k].q}</li>`).join('')
+      : '<li style="border:none">还没有错题。</li>';
+    return;
+  }
+
+  if (ev.target.id === 'reset') {
+    if (confirm('清空本机记录？（题目不受影响）')) { state = {}; save(); render(); }
+  }
+});
+
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.matches('input[data-i]')) {
+    const i = +ev.target.dataset.i;
+    document.querySelector(`[data-submit="${i}"]`).click();
+  }
+});
+
+
+/* ===== 选择题模式 ===== */
+const MCQ_KEY = 'exam-mcq-v1';
+let mState = {};
+try { mState = JSON.parse(localStorage.getItem(MCQ_KEY) || '{}'); } catch (e) { mState = {}; }
+const mSave = () => { try { localStorage.setItem(MCQ_KEY, JSON.stringify(mState)); } catch (e) {} };
+let mode = 'calc';
+
+function renderMcq() {
+  const box = document.getElementById('mcqList');
+  box.innerHTML = '';
+  MCQ.forEach((q, i) => {
+    if (filter !== '全部' && q.ch !== filter) return;
+    const r = mState[i] || {};
+    const el = document.createElement('div');
+    el.className = 'q';
+    el.innerHTML = `<div class="qh"><span class="tag">${q.ch}</span><span>${i + 1}. ${q.kind}</span>
+        ${r.done ? `<span style="color:${r.ok ? 'var(--ok)' : 'var(--bad)'}">${r.ok ? '✓' : '✗'}</span>` : ''}</div>
+      <div class="qt">${q.stem.replace(/</g, '&lt;')}</div>
+      <div class="opts">${q.opts.map(o => {
+        const letter = o[0];
+        const sel = (r.sel || []).includes(letter);
+        return `<button class="opt ${sel ? 'sel' : ''}" data-mi="${i}" data-letter="${letter}">${o.replace(/</g, '&lt;')}</button>`;
+      }).join('')}</div>
+      <div class="row"><button class="primary" data-msubmit="${i}">提交</button></div>
+      <div class="fb" id="mfb-${i}"><b></b><div class="exp">${q.exp.replace(/</g, '&lt;')}</div></div>`;
+    box.appendChild(el);
+    if (r.done) {
+      const fb = el.querySelector(`#mfb-${i}`);
+      fb.classList.add('show', r.ok ? 'ok' : 'bad');
+      fb.querySelector('b').textContent = r.ok ? `答对了（${q.ans.join('、')}）` : `正确答案：${q.ans.join('、')}`;
+    }
+  });
+}
+
+document.addEventListener('click', ev => {
+  const tab = ev.target.closest('[data-mode]');
+  if (tab) {
+    mode = tab.dataset.mode;
+    document.querySelectorAll('#tabs .chip').forEach(c => c.classList.toggle('on', c.dataset.mode === mode));
+    document.getElementById('list').style.display = mode === 'calc' ? '' : 'none';
+    document.getElementById('mcqList').style.display = mode === 'mcq' ? '' : 'none';
+    return;
+  }
+  const opt = ev.target.closest('.opt');
+  if (opt && opt.dataset.mi !== undefined) {
+    const i = +opt.dataset.mi, q = MCQ[i], r = mState[i] || {};
+    let sel = r.sel || [];
+    if (q.kind === '单选') sel = [opt.dataset.letter];
+    else sel = sel.includes(opt.dataset.letter) ? sel.filter(x => x !== opt.dataset.letter) : sel.concat(opt.dataset.letter);
+    mState[i] = Object.assign({}, r, { sel });
+    mSave(); renderMcq(); return;
+  }
+  const ms = ev.target.closest('[data-msubmit]');
+  if (ms) {
+    const i = +ms.dataset.msubmit, q = MCQ[i], r = mState[i] || {};
+    const picked = (r.sel || []).slice().sort().join('');
+    const correct = q.ans.slice().sort().join('');
+    if (!picked) return;
+    mState[i] = Object.assign({}, r, { done: true, ok: picked === correct });
+    mSave(); renderMcq(); return;
+  }
+});
+
+/* ===== 错题汇总与复制 ===== */
+function wrongList() {
+  const out = [];
+  Object.keys(state).forEach(k => {
+    const r = state[k];
+    if (!r.done || r.ok) return;
+    const q = QUESTIONS[+k];
+    out.push({ tag: '计算', ch: q.ch, n: +k + 1, q: q.q, a: q.a + (q.unit || ''), exp: q.steps.join(' → ') });
+  });
+  Object.keys(mState).forEach(k => {
+    const r = mState[k];
+    if (!r.done || r.ok) return;
+    const q = MCQ[+k];
+    out.push({ tag: '选择', ch: q.ch, n: +k + 1, q: q.stem, a: q.ans.join('、'), exp: q.exp });
+  });
+  return out;
+}
+function renderWrong() {
+  const w = wrongList();
+  document.getElementById('wrong').innerHTML = w.length
+    ? w.map(x => `<li>[${x.tag}] ${x.ch} 第 ${x.n} 题：${x.q}</li>`).join('')
+    : '<li style="border:none">还没有错题。</li>';
+}
+const _render = render;
+render = function () { _render(); renderWrong(); };
+const _renderMcq = renderMcq;
+renderMcq = function () { _renderMcq(); renderWrong(); };
+
+document.addEventListener('click', ev => {
+  if (ev.target.id !== 'copyWrong') return;
+  const w = wrongList();
+  const txt = w.length
+    ? '刷题错题（' + w.length + ' 道）\n\n' + w.map(x =>
+        `[${x.tag}] ${x.ch} 第${x.n}题：${x.q}\n正确答案：${x.a}\n解析：${x.exp}`).join('\n\n')
+    : '没有错题。';
+  const done = () => { ev.target.textContent = '已复制'; setTimeout(() => { ev.target.textContent = '复制错题清单'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => { window.prompt('复制下面的内容：', txt); });
+  } else {
+    window.prompt('复制下面的内容：', txt);
+  }
+});
+
+render();
+renderMcq();
+</script>
+</body>
+</html>
